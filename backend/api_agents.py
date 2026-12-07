@@ -537,9 +537,9 @@ def _delete_token_safely(ref: Optional[str]) -> None:
     except SecretVaultMisconfiguredError:
         # Vault gone away while decommissioning — log and continue; the DB row
         # is already terminal so we don't want to block the user.
-        logger.warning("Vault unavailable during decommission; orphaned ref=%s", ref)
+        logger.warning("Vault unavailable during decommission; old token was left in place")
     except SecretVaultError:
-        logger.exception("Best-effort token delete failed for ref=%s", ref)
+        logger.warning("Best-effort token delete failed")
 
 
 def _disable_token_version_safely(ref: Optional[str]) -> None:
@@ -549,9 +549,9 @@ def _disable_token_version_safely(ref: Optional[str]) -> None:
     try:
         get_vault().disable_version(ref)
     except SecretVaultMisconfiguredError:
-        logger.warning("Vault unavailable while disabling old token version; ref=%s", ref)
+        logger.warning("Vault unavailable while disabling old token version")
     except SecretVaultError:
-        logger.exception("Best-effort token version disable failed for ref=%s", ref)
+        logger.warning("Best-effort token version disable failed")
 
 
 # ── Agent CRUD ───────────────────────────────────────────────────────────────

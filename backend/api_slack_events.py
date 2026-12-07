@@ -659,11 +659,11 @@ async def _activate_skill_mid_run(
         artifact_names=artifact_names,
     )
     logger.info(
-        "activate_skill ok slug=%s agent=%s active_slugs=%s secret_keys=%s",
+        "activate_skill ok slug=%s agent=%s active_slugs=%s secret_key_count=%d",
         slug,
         agent.id,
         active_skill_slugs,
-        secret_keys,
+        len(secret_keys),
     )
     return tool_text
 
@@ -4778,7 +4778,7 @@ async def _call_llm(
     )
     from token_tracking import TokenAccumulator, record_token_usage as _record_usage
 
-    api_key, key_source = resolve_agent_gateway_api_key(
+    api_key, _key_source = resolve_agent_gateway_api_key(
         agent,
         platform_key=_GATEWAY_API_KEY,
         read_secret=_read_secret,
@@ -4796,13 +4796,11 @@ async def _call_llm(
     model = resolve_agent_model(agent)
     transport = agent_model_transport(model)
     logger.info(
-        "agent_llm_dispatch agent_id=%s requested_llm_model=%r resolved_model=%s "
-        "transport=%s gateway_key_source=%s",
+        "agent_llm_dispatch agent_id=%s requested_llm_model=%r resolved_model=%s transport=%s",
         agent.id,
         requested,
         model,
         transport,
-        key_source,
     )
 
     messages: list[dict] = _slack_history_for_llm(history)

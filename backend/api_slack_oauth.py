@@ -625,8 +625,7 @@ async def start_oauth(
     )
     if reused:
         logger.info(
-            "Reusing in-flight Slack auto-create session=%s app_id=%s (duplicate start)",
-            reused.get("session_id"), reused.get("slack_app_id"),
+            "Reusing in-flight Slack auto-create session (duplicate start)",
         )
         return {
             "session_id": reused["session_id"],
@@ -930,7 +929,7 @@ def _read_session_client_secret_by_ref(ref: str) -> Optional[str]:
     try:
         return get_vault().read(ref)
     except Exception:
-        logger.exception("Failed to read session client_secret ref=%s", ref)
+        logger.warning("Failed to read session client_secret")
         return None
 
 
@@ -940,7 +939,7 @@ def _delete_session_client_secret_by_ref(ref: Optional[str]) -> None:
     try:
         get_vault().delete(ref)
     except Exception:
-        logger.warning("Could not delete session client_secret ref=%s", ref)
+        logger.warning("Could not delete session client_secret")
 
 
 def _store_session_signing_secret(session_id: str, signing_secret: str) -> Optional[str]:
@@ -957,7 +956,7 @@ def _read_session_signing_secret_by_ref(ref: str) -> Optional[str]:
     try:
         return get_vault().read(ref)
     except Exception:
-        logger.exception("Failed to read session signing_secret ref=%s", ref)
+        logger.warning("Failed to read session signing_secret")
         return None
 
 
@@ -967,7 +966,7 @@ def _delete_session_signing_secret_by_ref(ref: Optional[str]) -> None:
     try:
         get_vault().delete(ref)
     except Exception:
-        logger.warning("Could not delete session signing_secret ref=%s", ref)
+        logger.warning("Could not delete session signing_secret")
 
 
 def _gateway_ref_from_start_oauth(agent_id: str) -> Optional[str]:
