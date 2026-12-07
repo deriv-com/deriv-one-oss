@@ -391,6 +391,44 @@ def test_parse_verdict_fails_closed_on_ambiguous_response():
     assert verdict == REVIEW_STATUS_FAIL
 
 
+def test_cloudflare_issuer_checks_hostname_not_substring():
+    from cf_access import _looks_like_cloudflare_access_issuer
+
+    assert _looks_like_cloudflare_access_issuer("https://team.cloudflareaccess.com")
+    assert _looks_like_cloudflare_access_issuer("https://example.com/cdn-cgi/access")
+    assert not _looks_like_cloudflare_access_issuer("https://evil.example/cloudflareaccess.com")
+    assert not _looks_like_cloudflare_access_issuer("https://cloudflareaccess.com.evil.example")
+
+
+def test_plain_email_rejects_whitespace_and_missing_dot():
+    from api_apps import _is_plain_email
+
+    assert _is_plain_email("owner@example.com")
+    assert _is_plain_email("owner@mail.example.com")
+    assert not _is_plain_email("owner@example")
+    assert not _is_plain_email("owner @example.com")
+    assert not _is_plain_email("a@@example.com")
+
+
+def test_trailing_annotation_parse_is_bounded():
+    from skill_system_matcher import _parse_direction, normalize_integration_tag
+
+    assert normalize_integration_tag("Data Warehouse (read)") == "data warehouse"
+    assert _parse_direction("Data Warehouse (read/write)") == "read_write"
+    assert _parse_direction("Data Warehouse (read) extra") is None
+    noisy = "(" * 20000
+    assert _parse_direction(noisy) is None
+    assert normalize_integration_tag(noisy) == ""
+
+
+def test_strip_html_removes_tags_without_regex():
+    from main import _strip_html
+
+    assert _strip_html("hello <b>there</b>") == "hello there"
+    assert _strip_html("keep < unterminated") == "keep < unterminated"
+    assert "<" * 5000 not in _strip_html("<" * 5000 + ">")
+
+
 def test_cap_extracted_text_truncates_large_output(monkeypatch):
     import importlib
 

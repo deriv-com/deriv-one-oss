@@ -1092,8 +1092,8 @@ def _run_ai_review_preflight(preflight_id: str, skill_content: str) -> None:
         row.reviewed_at = datetime.now(timezone.utc)
         db.commit()
         logger.info(
-            "Preflight review complete for %s: verdict=%s keys=%s",
-            preflight_id, verdict, extracted_keys,
+            "Preflight review complete for %s: verdict=%s key_count=%d",
+            preflight_id, verdict, len(extracted_keys),
         )
     finally:
         db.close()
@@ -1440,7 +1440,7 @@ def _parse_preflight_verdict(raw_text: str) -> tuple[str, str, list[str]]:
             reason = str(data.get("reason", "")).strip()
             if verdict in {REVIEW_STATUS_PASS, REVIEW_STATUS_FAIL, REVIEW_STATUS_MODIFY}:
                 keys = _extract_keys(data)
-                logger.info("Preflight reviewer parsed JSON: verdict=%s keys=%s", verdict, keys)
+                logger.info("Preflight reviewer parsed JSON: verdict=%s key_count=%d", verdict, len(keys))
                 return verdict, reason, keys
         except (ValueError, TypeError):
             pass
@@ -1457,7 +1457,7 @@ def _parse_preflight_verdict(raw_text: str) -> tuple[str, str, list[str]]:
             reason = str(data.get("reason", "")).strip()
             if verdict in {REVIEW_STATUS_PASS, REVIEW_STATUS_FAIL, REVIEW_STATUS_MODIFY}:
                 keys = _extract_keys(data)
-                logger.info("Preflight reviewer regex-parsed: verdict=%s keys=%s", verdict, keys)
+                logger.info("Preflight reviewer regex-parsed: verdict=%s key_count=%d", verdict, len(keys))
                 return verdict, reason, keys
         except (ValueError, TypeError):
             pass
@@ -1680,13 +1680,10 @@ def _write_skill_secrets(submission: SkillSubmission) -> None:
             try:
                 ref = vault.write(secret_name, value)
             except SecretVaultError:
-                logger.exception(
-                    "_write_skill_secrets: failed to write secret '%s' for skill '%s'",
-                    key, slug,
-                )
+                logger.warning("_write_skill_secrets: failed to write a secret for skill '%s'", slug)
                 raise
             db.add(SkillSecret(slug=slug, env_key=key, secret_ref=ref))
-            logger.info("Stored skill secret '%s' for slug '%s'", key, slug)
+            logger.info("Stored a skill secret for slug '%s'", slug)
 
         # Clear plaintext values from the submission row now that they are in the vault.
         sub_row = db.query(SkillSubmission).filter(SkillSubmission.id == submission.id).first()
@@ -2370,7 +2367,7 @@ def _replace_skill_secrets(submission: SkillSubmission) -> None:
             try:
                 ref = vault.write(secret_name, value)
             except SecretVaultError:
-                logger.exception("_replace_skill_secrets: failed to write secret '%s' for '%s'", key, slug)
+                logger.warning("_replace_skill_secrets: failed to write a secret for '%s'", slug)
                 raise
 
             # Upsert the SkillSecret row

@@ -14,6 +14,7 @@ import logging
 import os
 import re
 from typing import Callable, Optional
+from urllib.parse import urlparse
 
 import jwt
 from jwt import PyJWKClient
@@ -87,8 +88,15 @@ def assert_mock_auth_not_in_production() -> None:
 
 
 def _looks_like_cloudflare_access_issuer(issuer: str) -> bool:
-    low = issuer.lower()
-    return "cloudflareaccess.com" in low or low.endswith("/cdn-cgi/access")
+    raw = (issuer or "").strip()
+    if not raw:
+        return False
+    parsed = urlparse(raw if "://" in raw else f"https://{raw}")
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if host == "cloudflareaccess.com" or host.endswith(".cloudflareaccess.com"):
+        return True
+    path = (parsed.path or "").rstrip("/")
+    return path.endswith("/cdn-cgi/access")
 
 
 def _jwks_uri_from_oidc_discovery(issuer: str) -> Optional[str]:

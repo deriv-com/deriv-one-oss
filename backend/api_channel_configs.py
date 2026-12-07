@@ -145,6 +145,17 @@ def _validate_channel_id(channel_id: str) -> str:
     return channel_id
 
 
+def _is_plain_email(value: str) -> bool:
+    """True for ``local@domain.tld`` with one ``@`` and no whitespace."""
+    if not value or len(value) > 254 or any(ch.isspace() for ch in value):
+        return False
+    local, sep, domain = value.partition("@")
+    if sep != "@" or not local or not domain or "@" in domain:
+        return False
+    name, dot, tld = domain.rpartition(".")
+    return bool(name) and dot == "." and bool(tld)
+
+
 def _validate_access_policy(policy: Optional[dict]) -> Optional[dict]:
     if policy is None:
         return None
@@ -153,11 +164,9 @@ def _validate_access_policy(policy: Optional[dict]) -> Optional[dict]:
     emails = policy.get("emails") or []
     if not isinstance(emails, list) or len(emails) > 200:
         raise HTTPException(status_code=422, detail="access_policy.emails must be a list of up to 200 emails.")
-    import re
-    email_re = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     for e in emails:
-        if not isinstance(e, str) or not email_re.match(e.strip()):
-            raise HTTPException(status_code=422, detail=f"Invalid email in allowlist: {e!r}")
+        if not isinstance(e, str) or not _is_plain_email(e.strip()):
+            raise HTTPException(status_code=422, detail="Invalid email in allowlist.")
     policy["emails"] = [e.strip().lower() for e in emails]
     return policy
 
