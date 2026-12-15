@@ -10,8 +10,9 @@ USER root
 # Node.js LTS via NodeSource
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl ca-certificates \
-    && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
+    && node -e "const [a,b]=process.versions.node.split('.').map(Number); if(a!==22||b<24){console.error('Node '+process.version+' is below patched 22.24.0');process.exit(1)}" \
     && rm -rf /var/lib/apt/lists/*
 
 # Pre-bake a Vite + React toolchain so builds skip a cold install.
