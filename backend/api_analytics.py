@@ -1026,7 +1026,7 @@ async def _enrich_employee_map_for_active_users(
         try:
             return email, await get_employee_by_email(email)
         except Exception:
-            logger.debug("analytics: IAM lookup failed for %s", email[:3], exc_info=True)
+            logger.debug("analytics: IAM lookup failed")
             return email, None
 
     for email, rec in await asyncio.gather(*(_fetch(e) for e in needs_lookup)):

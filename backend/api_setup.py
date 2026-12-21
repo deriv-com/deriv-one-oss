@@ -117,9 +117,9 @@ async def validate_models(body: ValidateModelsBody, _: Any = Depends(_admin)) ->
             "model_count": len(model_ids),
             "sample_models": model_ids[:8],
         }
-    except Exception as exc:
-        logger.warning("setup model gateway validation failed: %s", exc)
-        return {"ok": False, "error": str(exc), "models_url": models_url}
+    except Exception:
+        logger.warning("setup model gateway validation failed")
+        return {"ok": False, "error": "Could not reach the model gateway.", "models_url": models_url}
 
 
 @router.post("/api/admin/setup/validate/oidc")
@@ -143,8 +143,9 @@ def validate_oidc(body: ValidateOidcBody, _: Any = Depends(_admin)) -> dict[str,
         cf_access._resolved_jwks_uri = None
         jwks_uri = resolve_jwks_uri()
         return {"ok": True, "jwks_uri": jwks_uri, "issuer": issuer}
-    except Exception as exc:
-        return {"ok": False, "error": str(exc), "issuer": issuer}
+    except Exception:
+        logger.warning("setup OIDC validation failed")
+        return {"ok": False, "error": "Could not validate the OIDC issuer.", "issuer": issuer}
     finally:
         import cf_access
 
@@ -199,8 +200,9 @@ async def verify_setup(_: Any = Depends(_admin)) -> dict[str, Any]:
                     models_error = "Gateway responded but returned no models."
             else:
                 models_error = f"Gateway returned HTTP {resp.status_code}"
-        except Exception as exc:
-            models_error = str(exc)
+        except Exception:
+            logger.warning("setup status could not reach the model gateway")
+            models_error = "Could not reach the model gateway."
     elif not health["model_gateway_configured"]:
         models_error = "Model gateway is not loaded yet — restart the backend."
 
