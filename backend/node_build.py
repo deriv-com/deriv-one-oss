@@ -181,7 +181,7 @@ async def build_react(app_id: str, slug: str, source_files: Optional[dict[str, s
     base_path = f"/apps/{slug}/"
     code = _orchestrator_code(source_files, base_path)
 
-    tmp_dir = Path(tempfile.mkdtemp(prefix=f"nodebuild_{app_id[:8]}_"))
+    tmp_dir = Path(tempfile.mkdtemp(prefix="nodebuild_"))
     try:
         result = await execute_in_sandbox(
             code,

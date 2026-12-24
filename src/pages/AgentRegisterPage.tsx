@@ -528,7 +528,7 @@ export default function AgentRegisterPage() {
                 title="Upload agent photo"
               >
                 {avatarPreview
-                  ? <img src={avatarPreview} alt="Agent photo" className="w-16 h-16 object-cover" />
+                  ? <img src={encodeURI(avatarPreview)} alt="Agent photo" className="w-16 h-16 object-cover" />
                   : <Bot className="w-7 h-7 text-slate-400" />
                 }
                 <span className="absolute inset-0 bg-slate-900/0 group-hover:bg-slate-900/40 transition-colors flex items-center justify-center">

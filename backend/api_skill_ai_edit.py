@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from model_catalog import CHAT_FALLBACK_MODEL
+from safe_paths import safe_join
 from skill_submission_models import (
     REVIEW_STATUS_FAIL,
     REVIEW_STATUS_PASS,
@@ -273,7 +274,7 @@ def propose_ai_edit(
     if not _SLUG_RE.match(slug):
         raise HTTPException(status_code=422, detail="Invalid slug.")
 
-    skill_path = _skills_dir() / slug / "skill.md"
+    skill_path = safe_join(_skills_dir(), slug, "skill.md")
     if not skill_path.exists():
         raise HTTPException(status_code=404, detail=f"Skill '{slug}' not found.")
 
@@ -367,7 +368,7 @@ def apply_ai_edit(
 
     _require_owner_collaborator_or_admin(slug, auth, db)
 
-    skill_path = _skills_dir() / slug / "skill.md"
+    skill_path = safe_join(_skills_dir(), slug, "skill.md")
     if not skill_path.exists():
         raise HTTPException(status_code=404, detail=f"Skill '{slug}' not found.")
 
@@ -462,7 +463,7 @@ def save_skill_content(
     if not _SLUG_RE.match(slug):
         raise HTTPException(status_code=422, detail="Invalid slug.")
 
-    skill_path = _skills_dir() / slug / "skill.md"
+    skill_path = safe_join(_skills_dir(), slug, "skill.md")
     if not skill_path.exists():
         raise HTTPException(status_code=404, detail=f"Skill '{slug}' not found.")
 
@@ -523,7 +524,7 @@ def get_skill_versions(slug: str, request: Request, db: Session = Depends(_db)):
     if not _SLUG_RE.match(slug):
         raise HTTPException(status_code=422, detail="Invalid slug.")
 
-    skill_path = _skills_dir() / slug / "skill.md"
+    skill_path = safe_join(_skills_dir(), slug, "skill.md")
     if not skill_path.exists():
         raise HTTPException(status_code=404, detail=f"Skill '{slug}' not found.")
 
@@ -539,7 +540,7 @@ def get_skill_audit_trail(slug: str, request: Request, db: Session = Depends(_db
     if not _SLUG_RE.match(slug):
         raise HTTPException(status_code=422, detail="Invalid slug.")
 
-    skill_path = _skills_dir() / slug / "skill.md"
+    skill_path = safe_join(_skills_dir(), slug, "skill.md")
     if not skill_path.exists():
         raise HTTPException(status_code=404, detail=f"Skill '{slug}' not found.")
 
@@ -580,7 +581,7 @@ def revert_skill_version(
     if version < 1:
         raise HTTPException(status_code=422, detail="Invalid version number.")
 
-    skill_path = _skills_dir() / slug / "skill.md"
+    skill_path = safe_join(_skills_dir(), slug, "skill.md")
     if not skill_path.exists():
         raise HTTPException(status_code=404, detail=f"Skill '{slug}' not found.")
 
