@@ -26,6 +26,7 @@ from artifact_models import (
     AUTHOR_AI_SUGGESTED,
     EFFECT_READ,
     EFFECT_WRITE,
+    JOB_STATUS_ACCEPTED,
     JOB_STATUS_DONE,
     JOB_STATUS_FAILED,
     JOB_STATUS_PENDING,
@@ -714,6 +715,9 @@ def _start_artifact_edit_job(
 ) -> dict:
     if job.status == JOB_STATUS_RUNNING:
         raise HTTPException(status_code=409, detail="Job is already running.")
+    if job.status == JOB_STATUS_ACCEPTED:
+        # Editing would set the job back to done, so it could be accepted again.
+        raise HTTPException(status_code=409, detail="Suggestion was already accepted.")
     _check_edit_rate(job.id)
     job.status = JOB_STATUS_PENDING
     job.status_detail = "Edit queued"
@@ -1026,6 +1030,8 @@ def accept_suggestion(
         raise HTTPException(status_code=404, detail="Suggestion not found.")
     if job.owner_sub != auth.sub and not auth.is_admin:
         raise HTTPException(status_code=403, detail="Forbidden.")
+    if job.status == JOB_STATUS_ACCEPTED:
+        raise HTTPException(status_code=409, detail="Suggestion was already accepted.")
     if job.status != JOB_STATUS_DONE or not job.proposed_code or not job.proposed_manifest_json:
         raise HTTPException(status_code=409, detail="Suggestion is not ready to accept.")
 
@@ -1053,6 +1059,21 @@ def accept_suggestion(
         approved_at = None
         approved_sub = None
         approved_email = None
+
+    # Consume the suggestion in the same transaction as the new version, and only
+    # if it is still unconsumed. Otherwise each repeated accept creates another
+    # enabled version, which could bring back code that was disabled.
+    claimed = (
+        db.query(SkillArtifactSuggestJob)
+        .filter(
+            SkillArtifactSuggestJob.id == job.id,
+            SkillArtifactSuggestJob.status == JOB_STATUS_DONE,
+        )
+        .update({SkillArtifactSuggestJob.status: JOB_STATUS_ACCEPTED}, synchronize_session=False)
+    )
+    if claimed != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Suggestion was already accepted.")
 
     code_hash = hashlib.sha256(job.proposed_code.encode()).hexdigest()
     row = SkillArtifact(

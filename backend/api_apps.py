@@ -15,7 +15,7 @@ GET    /api/apps/{id}/files/{path}   Get content of a specific file
 GET    /api/apps/{id}/data-sources    List attached Google Drive data sources
 POST   /api/apps/{id}/data-sources/google-drive  Attach Sheet/Doc (download snapshot)
 DELETE /api/apps/{id}/data-sources/google-drive/{file_id}  Remove data source
-GET    /api/apps/{id}/live-data/{file_id}  Fresh Google Sheet/Doc data (owner creds)
+GET    /api/apps/{id}/live-data/{file_id}  Fresh Google Sheet/Doc data (owner creds; members need owner opt-in)
 GET    /api/apps/{id}/google-workspace/status  User GWS connection status
 POST   /api/apps/{id}/chat           Start background AI build (202; poll GET .../build)
 GET    /api/apps/{id}/build          Poll in-progress / completed build state
@@ -244,6 +244,10 @@ def _sanitise_path(app_id: str, rel_path: str, *, allow_reserved: bool = False) 
         resolved.relative_to(base)
     except ValueError:
         raise HTTPException(status_code=400, detail="Path traversal detected.")
+    # Check the resolved path too: spellings such as " ./data/x" pass the prefix test above.
+    resolved_parts = resolved.relative_to(base).parts
+    if not allow_reserved and len(resolved_parts) > 1 and resolved_parts[0] in ("data", "_records"):
+        raise HTTPException(status_code=400, detail="This path is reserved for app data.")
     return resolved
 
 
@@ -574,7 +578,8 @@ After probing, build the deployed dashboard to load LIVE data on every page load
 
 Returns fresh rows from Google (app owner's credentials). Use the exact app UUID
 from this session — never a slug. Show a loading skeleton while fetching; handle
-403/404 errors gracefully. Optional ?refresh=1 bypasses the 60s server cache.
+403/404 errors gracefully. App members get 403 until the owner turns on "Members
+can read the whole file" in the Data tab; show the returned `detail` message. Optional ?refresh=1 bypasses the 60s server cache.
 
 Example (static app.js):
   const APP_ID = "{app id from context}";
@@ -702,6 +707,16 @@ def _get_manifest_entry(app_id: str, file_id: str) -> Optional[dict]:
     )
 
 
+# Set per data source by the app owner. Live data returns the whole file using the
+# owner's Google login, and any per-person filter exists only in the app's own
+# code, so members get it only when the owner has turned this on.
+_MEMBERS_FULL_ACCESS = "members_full_access"
+
+
+def _members_full_access(entry: Optional[dict]) -> bool:
+    return bool(entry) and entry.get(_MEMBERS_FULL_ACCESS) is True
+
+
 async def _download_google_drive_for_owner(
     owner_sub: str,
     file_id: str,
@@ -786,7 +801,9 @@ def _persist_google_drive_download(
     except ValueError as exc:
         raise HTTPException(status_code=413, detail=str(exc)) from exc
 
-    manifest = [e for e in _read_data_manifest(app_id) if e.get("file_id") != file_id]
+    current = _read_data_manifest(app_id)
+    previous = next((e for e in current if e.get("file_id") == file_id), None)
+    manifest = [e for e in current if e.get("file_id") != file_id]
     entry = {
         "file_id": file_id,
         "name": downloaded.name,
@@ -797,6 +814,9 @@ def _persist_google_drive_download(
         "truncated": downloaded.truncated,
         "columns_preview": downloaded.columns_preview,
     }
+    if _members_full_access(previous):
+        # A refresh rewrites the entry; keep the owner's sharing choice.
+        entry[_MEMBERS_FULL_ACCESS] = True
     manifest.append(entry)
     _write_data_manifest(app_id, manifest)
     return entry
@@ -2153,6 +2173,46 @@ async def attach_google_drive(
     return {"ok": True, "source": entry}
 
 
+class DataSourceSharingRequest(BaseModel):
+    members_full_access: bool
+
+
+@router.patch("/api/apps/{app_id}/data-sources/google-drive/{file_id}")
+def set_data_source_sharing(
+    app_id: str,
+    file_id: str,
+    body: DataSourceSharingRequest,
+    request: Request,
+    owner_sub: str = Depends(deps_owner_sub),
+):
+    """Let (or stop) app members read the whole attached file through live data."""
+    if not re.match(r"^[a-zA-Z0-9_-]+$", file_id):
+        raise HTTPException(status_code=422, detail="Invalid file ID.")
+
+    db = SessionLocal()
+    try:
+        _ensure_owner(db.get(App, app_id), owner_sub)
+    finally:
+        db.close()
+
+    manifest = _read_data_manifest(app_id)
+    entry = next((e for e in manifest if e.get("file_id") == file_id), None)
+    if not entry:
+        raise HTTPException(status_code=404, detail="Data source not found.")
+    if body.members_full_access:
+        entry[_MEMBERS_FULL_ACCESS] = True
+    else:
+        entry.pop(_MEMBERS_FULL_ACCESS, None)
+    _write_data_manifest(app_id, manifest)
+    logger.info(
+        "Lab: data source sharing app=%s file=%s members_full_access=%s",
+        app_id,
+        file_id,
+        body.members_full_access,
+    )
+    return {"ok": True, "file_id": file_id, "members_full_access": body.members_full_access}
+
+
 @router.delete("/api/apps/{app_id}/data-sources/google-drive/{file_id}")
 def detach_google_drive(
     app_id: str,
@@ -2216,8 +2276,22 @@ async def get_live_data(
     try:
         app = _check_read_access(db.get(App, app_id), owner_sub, email)
         owner_sub_for_google = app.owner_sub
+        role = _app_role(app, owner_sub, email)
     finally:
         db.close()
+
+    if role != "admin":
+        entry = _get_manifest_entry(app_id, file_id)
+        if not entry:
+            raise HTTPException(status_code=404, detail="Data source not attached to this app.")
+        if not _members_full_access(entry):
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    "The app owner has not shared this data source with members. "
+                    "Ask them to turn on 'Members can read the whole file' in the Data tab."
+                ),
+            )
 
     return await _fetch_live_google_data(
         app_id,

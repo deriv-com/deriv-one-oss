@@ -122,6 +122,8 @@ JOB_STATUS_PENDING = "pending"
 JOB_STATUS_RUNNING = "running"
 JOB_STATUS_DONE = "done"
 JOB_STATUS_FAILED = "failed"
+# Suggestion turned into an artifact version; accept is one-time.
+JOB_STATUS_ACCEPTED = "accepted"
 
 TEST_STATUS_PENDING = "pending"
 TEST_STATUS_RUNNING = "running"

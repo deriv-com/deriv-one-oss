@@ -2050,6 +2050,7 @@ interface DataSourceEntry {
   row_estimate?: number | null;
   truncated?: boolean;
   columns_preview?: string[] | null;
+  members_full_access?: boolean;
 }
 
 function DataPanel({
@@ -2065,6 +2066,7 @@ function DataPanel({
   const [loading, setLoading] = useState(true);
   const [attaching, setAttaching] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [sharing, setSharing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -2121,6 +2123,35 @@ function DataPanel({
       setError(err instanceof Error ? err.message : "Attach failed.");
     } finally {
       setAttaching(false);
+    }
+  };
+
+  const setMembersAccess = async (fileId: string, enabled: boolean) => {
+    setSharing(fileId);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await apiFetch(
+        `/api/apps/${appId}/data-sources/google-drive/${encodeURIComponent(fileId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ members_full_access: enabled }),
+        },
+      );
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(
+          typeof body.detail === "string" ? body.detail : `HTTP ${res.status}`,
+        );
+      }
+      setSources((prev) =>
+        prev.map((s) => (s.file_id === fileId ? { ...s, members_full_access: enabled } : s)),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not change sharing.");
+    } finally {
+      setSharing(null);
     }
   };
 
@@ -2244,6 +2275,19 @@ function DataPanel({
                         Columns: {s.columns_preview.join(", ")}
                       </p>
                     )}
+                    <label className="mt-2 flex items-start gap-2 text-[11px] text-slate-600">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5"
+                        checked={!!s.members_full_access}
+                        disabled={sharing === s.file_id}
+                        onChange={(e) => setMembersAccess(s.file_id, e.target.checked)}
+                      />
+                      <span>
+                        Members can read the whole file. Off: only you and app admins get live data.
+                        On: everyone who can open this app can read every row, even rows the app hides.
+                      </span>
+                    </label>
                   </div>
                   <button
                     onClick={() => remove(s.file_id)}
