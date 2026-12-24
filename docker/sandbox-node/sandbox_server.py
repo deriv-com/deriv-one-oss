@@ -8,6 +8,7 @@ Also exposes legacy POST / for local-dev compatibility.
 """
 import asyncio
 import os
+import shlex
 import sys
 import traceback
 from fastapi import FastAPI, Request
@@ -20,11 +21,12 @@ async def health():
     return {"status": "ok"}
 
 
-async def _run_command(command: str, timeout: int, env: dict) -> dict:
-    """Run a shell command and return {stdout, stderr, exit_code}."""
+async def _run_command(argv: list[str], timeout: int, env: dict) -> dict:
+    """Run a command, without a shell, and return {stdout, stderr, exit_code}."""
+    proc = None
     try:
-        proc = await asyncio.create_subprocess_shell(
-            command,
+        proc = await asyncio.create_subprocess_exec(
+            *argv,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env=env,
@@ -36,10 +38,11 @@ async def _run_command(command: str, timeout: int, env: dict) -> dict:
             "exit_code": proc.returncode,
         }
     except asyncio.TimeoutError:
-        try:
-            proc.kill()
-        except Exception:
-            pass
+        if proc is not None:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
         return {"stdout": "", "stderr": "Timeout exceeded", "exit_code": -1}
     except Exception:
         return {"stdout": "", "stderr": traceback.format_exc(), "exit_code": -1}
@@ -52,7 +55,13 @@ async def execute(request: Request):
     command = body.get("command", "")
     timeout = int(body.get("timeout", 90))
     env = {**os.environ}
-    return await _run_command(command, timeout, env)
+    try:
+        argv = shlex.split(command)
+    except ValueError:
+        argv = []
+    if not argv:
+        return {"stdout": "", "stderr": "Invalid command.", "exit_code": -1}
+    return await _run_command(argv, timeout, env)
 
 
 @app.post("/")
@@ -63,8 +72,7 @@ async def run_code(request: Request):
     timeout = int(body.get("timeout", 90))
     env_extras = body.get("env", {}) or {}
     env = {**os.environ, **{str(k): str(v) for k, v in env_extras.items()}}
-    command = f"{sys.executable} -c {code!r}"
-    result = await _run_command(command, timeout, env)
+    result = await _run_command([sys.executable, "-c", code], timeout, env)
     # Legacy callers expect "returncode" not "exit_code"
     result["returncode"] = result.pop("exit_code")
     return result

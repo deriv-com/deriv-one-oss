@@ -38,6 +38,8 @@ from providers import get_sandbox
 from providers.sandbox import SandboxSpec
 from pathlib import Path
 
+from safe_paths import safe_join
+
 logger = logging.getLogger(__name__)
 
 _SANDBOX_NAMESPACE = os.environ.get("SANDBOX_NAMESPACE", "agent-sandbox")
@@ -124,9 +126,9 @@ def _extract_generated_files(
         safe_name = pathlib.Path(raw_name).name
         if not safe_name:
             return ""
-        dest = work_path / safe_name
         # Prevent path traversal: dest must stay inside workspace_dir
         try:
+            dest = safe_join(work_path, safe_name)
             dest.resolve().relative_to(work_path.resolve())
         except ValueError:
             return ""
@@ -375,10 +377,10 @@ async def execute_in_sandbox(
                             name,
                         )
                         continue
-                    target = Path(workspace_dir) / Path(name).name
+                    target = safe_join(workspace_dir, Path(name).name)
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(blob)
-                except OSError:
+                except (OSError, ValueError):
                     logger.warning("executor: could not save produced file %s", name)
             break
         except Exception as exc:

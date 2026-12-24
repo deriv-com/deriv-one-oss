@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import contextlib
 import ipaddress
+import logging
 import socket
 from typing import Iterator, Optional
 from urllib.parse import urljoin, urlparse
 
+logger = logging.getLogger(__name__)
 
 _CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
 
@@ -95,7 +97,8 @@ def validate_fetch_url(url: str) -> tuple[bool, str]:
     try:
         pick_public_ip(hostname or "")
     except ValueError as exc:
-        return False, str(exc)
+        logger.info("URL fetch refused: %s", exc)
+        return False, "The hostname could not be resolved, or it is a private or internal address."
 
     return True, ""
 

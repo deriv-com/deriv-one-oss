@@ -26,6 +26,8 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 
+from safe_paths import safe_join
+
 logger = logging.getLogger(__name__)
 
 
@@ -113,7 +115,10 @@ class LocalBlobStore(BlobStore):
         self._url_secret = os.environ.get("BLOB_URL_SECRET") or ""
 
     def _path(self, key: str) -> Path:
-        path = (self._root / _normalise_key(key)).resolve()
+        try:
+            path = safe_join(self._root, _normalise_key(key)).resolve()
+        except ValueError as exc:
+            raise BlobStoreError("resolved blob path escapes the store root") from exc
         if not path.is_relative_to(self._root):
             raise BlobStoreError("resolved blob path escapes the store root")
         return path
@@ -148,7 +153,10 @@ class LocalBlobStore(BlobStore):
 
     def list(self, prefix: str = "") -> list[BlobInfo]:
         cleaned = (prefix or "").strip().strip("/")
-        base = self._root / cleaned if cleaned else self._root
+        try:
+            base = safe_join(self._root, cleaned) if cleaned else self._root
+        except ValueError as exc:
+            raise BlobStoreError("blob prefix escapes the store root") from exc
         search_root = base if base.is_dir() else self._root
         results: list[BlobInfo] = []
         for path in search_root.rglob("*"):

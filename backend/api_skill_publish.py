@@ -44,6 +44,7 @@ from sqlalchemy.orm import Session
 from cf_access import build_auth_context
 from database import SessionLocal
 from model_catalog import platform_default_model
+from safe_paths import safe_join
 from skill_collaborators import (
     is_skill_owner,
     is_skill_owner_or_collaborator,
@@ -261,7 +262,7 @@ async def submit_skill(
         )
 
     # Check slug does not already exist on disk or in the ACL manifest
-    skill_path = _skills_dir() / slug / "skill.md"
+    skill_path = safe_join(_skills_dir(), slug, "skill.md")
     if skill_path.exists():
         raise HTTPException(
             status_code=409,
@@ -534,7 +535,7 @@ async def get_skill_content(slug: str, request: Request):
         is_admin=auth.is_admin,
     )
 
-    skill_path = _skills_dir() / slug / "skill.md"
+    skill_path = safe_join(_skills_dir(), slug, "skill.md")
     if not skill_path.exists():
         raise HTTPException(status_code=404, detail="Skill content not found.")
 
@@ -1092,8 +1093,8 @@ def _run_ai_review_preflight(preflight_id: str, skill_content: str) -> None:
         row.reviewed_at = datetime.now(timezone.utc)
         db.commit()
         logger.info(
-            "Preflight review complete for %s: verdict=%s keys=%s",
-            preflight_id, verdict, extracted_keys,
+            "Preflight review complete for %s: verdict=%s key_count=%d",
+            preflight_id, verdict, len(extracted_keys),
         )
     finally:
         db.close()
@@ -1440,7 +1441,7 @@ def _parse_preflight_verdict(raw_text: str) -> tuple[str, str, list[str]]:
             reason = str(data.get("reason", "")).strip()
             if verdict in {REVIEW_STATUS_PASS, REVIEW_STATUS_FAIL, REVIEW_STATUS_MODIFY}:
                 keys = _extract_keys(data)
-                logger.info("Preflight reviewer parsed JSON: verdict=%s keys=%s", verdict, keys)
+                logger.info("Preflight reviewer parsed JSON: verdict=%s key_count=%d", verdict, len(keys))
                 return verdict, reason, keys
         except (ValueError, TypeError):
             pass
@@ -1457,7 +1458,7 @@ def _parse_preflight_verdict(raw_text: str) -> tuple[str, str, list[str]]:
             reason = str(data.get("reason", "")).strip()
             if verdict in {REVIEW_STATUS_PASS, REVIEW_STATUS_FAIL, REVIEW_STATUS_MODIFY}:
                 keys = _extract_keys(data)
-                logger.info("Preflight reviewer regex-parsed: verdict=%s keys=%s", verdict, keys)
+                logger.info("Preflight reviewer regex-parsed: verdict=%s key_count=%d", verdict, len(keys))
                 return verdict, reason, keys
         except (ValueError, TypeError):
             pass
@@ -1611,7 +1612,7 @@ def _publish_approved_skill(submission: SkillSubmission, *, skip_system_refresh:
     them with a fresh auto-resolve.
     """
     slug = submission.proposed_slug
-    skill_dir = _skills_dir() / slug
+    skill_dir = safe_join(_skills_dir(), slug)
     skill_dir.mkdir(parents=True, exist_ok=True)
 
     skill_file_path = skill_dir / "skill.md"
@@ -1679,14 +1680,14 @@ def _write_skill_secrets(submission: SkillSubmission) -> None:
             secret_name = vault_path_for_skill_secret(slug, key)
             try:
                 ref = vault.write(secret_name, value)
-            except SecretVaultError:
-                logger.exception(
-                    "_write_skill_secrets: failed to write secret '%s' for skill '%s'",
-                    key, slug,
+            except SecretVaultError as exc:
+                logger.warning(
+                    "_write_skill_secrets: failed to write a secret for skill '%s': %s",
+                    slug, type(exc).__name__,
                 )
                 raise
             db.add(SkillSecret(slug=slug, env_key=key, secret_ref=ref))
-            logger.info("Stored skill secret '%s' for slug '%s'", key, slug)
+            logger.info("Stored a skill secret for slug '%s'", slug)
 
         # Clear plaintext values from the submission row now that they are in the vault.
         sub_row = db.query(SkillSubmission).filter(SkillSubmission.id == submission.id).first()
@@ -1890,7 +1891,7 @@ async def patch_skill_name(
     if not _SLUG_RE.match(slug):
         raise HTTPException(status_code=422, detail="Invalid slug.")
 
-    skill_path = _skills_dir() / slug / "skill.md"
+    skill_path = safe_join(_skills_dir(), slug, "skill.md")
     if not skill_path.exists():
         raise HTTPException(status_code=404, detail=f"Skill '{slug}' not found.")
 
@@ -2040,7 +2041,7 @@ async def edit_skill(
     if not _SLUG_RE.match(slug):
         raise HTTPException(status_code=422, detail="Invalid slug.")
 
-    skill_path = _skills_dir() / slug / "skill.md"
+    skill_path = safe_join(_skills_dir(), slug, "skill.md")
     if not skill_path.exists():
         raise HTTPException(status_code=404, detail=f"Skill '{slug}' not found.")
 
@@ -2296,7 +2297,7 @@ def _publish_skill_edit(submission: SkillSubmission, *, skip_system_refresh: boo
     *skip_system_refresh*: see _publish_approved_skill.
     """
     slug = submission.proposed_slug
-    skill_file_path = _skills_dir() / slug / "skill.md"
+    skill_file_path = safe_join(_skills_dir(), slug, "skill.md")
     previous_content = skill_file_path.read_text(encoding="utf-8") if skill_file_path.exists() else ""
     new_content = submission.skill_file_content
 
@@ -2369,8 +2370,11 @@ def _replace_skill_secrets(submission: SkillSubmission) -> None:
             secret_name = vault_path_for_skill_secret(slug, key)
             try:
                 ref = vault.write(secret_name, value)
-            except SecretVaultError:
-                logger.exception("_replace_skill_secrets: failed to write secret '%s' for '%s'", key, slug)
+            except SecretVaultError as exc:
+                logger.warning(
+                    "_replace_skill_secrets: failed to write a secret for '%s': %s",
+                    slug, type(exc).__name__,
+                )
                 raise
 
             # Upsert the SkillSecret row
@@ -2405,7 +2409,7 @@ def delete_skill(slug: str, request: Request, db: Session = Depends(_db)):
     if not _SLUG_RE.match(slug):
         raise HTTPException(status_code=422, detail="Invalid slug.")
 
-    skill_path = _skills_dir() / slug / "skill.md"
+    skill_path = safe_join(_skills_dir(), slug, "skill.md")
     if not skill_path.exists():
         raise HTTPException(status_code=404, detail=f"Skill '{slug}' not found.")
 
@@ -2591,7 +2595,7 @@ def list_skill_collaborators(slug: str, request: Request, db: Session = Depends(
     if not _SLUG_RE.match(slug):
         raise HTTPException(status_code=422, detail="Invalid slug.")
 
-    skill_path = _skills_dir() / slug / "skill.md"
+    skill_path = safe_join(_skills_dir(), slug, "skill.md")
     if not skill_path.exists():
         raise HTTPException(status_code=404, detail=f"Skill '{slug}' not found.")
 
@@ -2620,7 +2624,7 @@ async def add_skill_collaborator(
     if not _SLUG_RE.match(slug):
         raise HTTPException(status_code=422, detail="Invalid slug.")
 
-    skill_path = _skills_dir() / slug / "skill.md"
+    skill_path = safe_join(_skills_dir(), slug, "skill.md")
     if not skill_path.exists():
         raise HTTPException(status_code=404, detail=f"Skill '{slug}' not found.")
 

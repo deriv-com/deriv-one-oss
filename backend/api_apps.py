@@ -70,6 +70,7 @@ from apps_models import (
 from database import SessionLocal
 from sandbox_paths import sandbox_path
 from providers import get_blob_store
+from safe_paths import safe_join
 from tenancy import request_owner_sub
 
 logger = logging.getLogger(__name__)
@@ -190,7 +191,10 @@ _RUN_PYTHON_SNIPPET_TOOL = {
 # ── Filesystem helpers ────────────────────────────────────────────────────────
 
 def _app_dir(app_id: str) -> Path:
-    return _APPS_ROOT / app_id
+    try:
+        return safe_join(_APPS_ROOT, app_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid app ID.") from exc
 
 
 def _lab_meta_path(app_id: str) -> Path:
@@ -239,8 +243,8 @@ def _sanitise_path(app_id: str, rel_path: str, *, allow_reserved: bool = False) 
     parts = Path(rel).parts
     if any(p.startswith(".") for p in parts):
         raise HTTPException(status_code=400, detail="Hidden files are not allowed.")
-    resolved = (base / rel).resolve()
     try:
+        resolved = safe_join(base, rel).resolve()
         resolved.relative_to(base)
     except ValueError:
         raise HTTPException(status_code=400, detail="Path traversal detected.")
@@ -633,7 +637,7 @@ def _load_app_data_files(app_id: str) -> dict[str, bytes]:
             continue
         if not any(rel.endswith(ext) for ext in _DATA_FILE_EXTS):
             continue
-        local_path = _app_dir(app_id) / rel
+        local_path = _sanitise_path(app_id, rel, allow_reserved=True)
         if local_path.is_file():
             data = local_path.read_bytes()
         else:
@@ -3075,7 +3079,7 @@ async def run_app_function(
     )
     merged_secrets["LAB_RECORDS_SNAPSHOT"] = snapshot_env_value(records_snapshot)
 
-    tmp_dir = Path(tempfile.mkdtemp(prefix=f"lab_{app_id[:8]}_"))
+    tmp_dir = Path(tempfile.mkdtemp(prefix="lab_"))
     try:
         runner_code = file_prolog + f"""
 import sys, json, inspect, os, base64
@@ -3165,13 +3169,22 @@ def get_sharing(app_id: str, owner_sub: str = Depends(deps_owner_sub)):
         db.close()
 
 
+def _is_plain_email(value: str) -> bool:
+    """True for ``local@domain.tld`` with one ``@`` and no whitespace."""
+    if not value or len(value) > 254 or any(ch.isspace() for ch in value):
+        return False
+    local, sep, domain = value.partition("@")
+    if sep != "@" or not local or not domain or "@" in domain:
+        return False
+    name, dot, tld = domain.rpartition(".")
+    return bool(name) and dot == "." and bool(tld)
+
+
 def _normalize_email_list(raw: list[str]) -> list[str]:
-    import re as _re
-    _EMAIL_RE = _re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     emails: list[str] = []
     for e in raw:
         e = e.strip().lower()
-        if e and _EMAIL_RE.match(e):
+        if e and _is_plain_email(e):
             emails.append(e)
     return emails
 

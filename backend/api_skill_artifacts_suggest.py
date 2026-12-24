@@ -53,6 +53,7 @@ from auth_policy import AuthContext
 from cf_access import build_auth_context
 from code_fingerprint import code_sha256
 from database import SessionLocal
+from safe_paths import safe_join
 from skill_submission_models import REVIEW_STATUS_PASS
 
 logger = logging.getLogger(__name__)
@@ -133,7 +134,10 @@ def _auth(request: Request) -> AuthContext:
 
 
 def _skill_markdown(slug: str) -> str:
-    path = _skills_dir() / slug / "skill.md"
+    try:
+        path = safe_join(_skills_dir(), slug, "skill.md")
+    except ValueError as exc:
+        raise FileNotFoundError(slug) from exc
     if not path.is_file():
         raise FileNotFoundError(slug)
     return path.read_text(encoding="utf-8")

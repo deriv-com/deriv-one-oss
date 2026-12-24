@@ -80,9 +80,8 @@ class SecretVault:
             return
         logger.info(
             "secret backend %s does not support per-version disable; "
-            "leaving %s in place (use delete() to destroy it)",
+            "leaving the version in place (use delete() to destroy it)",
             type(self._backend).__name__,
-            _redact_ref(ref),
         )
 
     def delete(self, ref_or_name: str) -> None:

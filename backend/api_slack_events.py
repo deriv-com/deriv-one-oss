@@ -659,11 +659,11 @@ async def _activate_skill_mid_run(
         artifact_names=artifact_names,
     )
     logger.info(
-        "activate_skill ok slug=%s agent=%s active_slugs=%s secret_keys=%s",
+        "activate_skill ok slug=%s agent=%s active_slugs=%s secret_key_count=%d",
         slug,
         agent.id,
         active_skill_slugs,
-        secret_keys,
+        len(secret_keys),
     )
     return tool_text
 
@@ -1060,7 +1060,9 @@ async def _execute_code(
                 "fault, not a problem with your code. The attempt was not charged to "
                 "your tool budget. Re-send the exact same code once."
             )
-        return f"[error] Could not execute code: {exc}"
+        # Errors in the code itself arrive as stderr above; this is a fault on our side.
+        logger.exception("Code execution failed")
+        return f"[error] Could not execute code ({type(exc).__name__})."
     finally:
         if workspace_dir != "/tmp":
             shutil.rmtree(workspace_dir, ignore_errors=True)
@@ -4778,7 +4780,7 @@ async def _call_llm(
     )
     from token_tracking import TokenAccumulator, record_token_usage as _record_usage
 
-    api_key, key_source = resolve_agent_gateway_api_key(
+    api_key, _key_source = resolve_agent_gateway_api_key(
         agent,
         platform_key=_GATEWAY_API_KEY,
         read_secret=_read_secret,
@@ -4796,13 +4798,11 @@ async def _call_llm(
     model = resolve_agent_model(agent)
     transport = agent_model_transport(model)
     logger.info(
-        "agent_llm_dispatch agent_id=%s requested_llm_model=%r resolved_model=%s "
-        "transport=%s gateway_key_source=%s",
+        "agent_llm_dispatch agent_id=%s requested_llm_model=%r resolved_model=%s transport=%s",
         agent.id,
         requested,
         model,
         transport,
-        key_source,
     )
 
     messages: list[dict] = _slack_history_for_llm(history)

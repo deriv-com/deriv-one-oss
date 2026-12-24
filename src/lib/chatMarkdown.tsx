@@ -308,7 +308,7 @@ export function renderMarkdown(content: string): string {
         const items: string[] = [];
         while (i < lines.length && /^\d+[.)]\s/.test(lines[i].trim())) {
           const m = lines[i].trim().match(/^(\d+)[.)]\s(.*)/);
-          items.push(`<li class="flex items-start gap-1.5"><span class="text-[11px] font-bold text-[#FF444F] shrink-0 mt-0.5 w-4 text-right">${m![1]}.</span><span>${applyInline(m![2])}</span></li>`);
+          items.push(`<li class="flex items-start gap-1.5"><span class="text-[11px] font-bold text-[#FF444F] shrink-0 mt-0.5 w-4 text-right">${parseInt(m![1], 10)}.</span><span>${applyInline(m![2])}</span></li>`);
           i++;
         }
         out.push(`<ol class="my-1.5 space-y-0.5 text-sm text-slate-700">${items.join("")}</ol>`);
