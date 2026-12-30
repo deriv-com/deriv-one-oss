@@ -527,7 +527,7 @@ export default function AgentRegisterPage() {
                 className="group relative w-16 h-16 rounded-xl bg-gradient-to-br from-slate-100 to-slate-200 border border-slate-200 flex items-center justify-center overflow-hidden"
                 title="Upload agent photo"
               >
-                {avatarPreview
+                {avatarPreview?.startsWith("blob:")
                   ? <img src={avatarPreview} alt="Agent photo" className="w-16 h-16 object-cover" />
                   : <Bot className="w-7 h-7 text-slate-400" />
                 }

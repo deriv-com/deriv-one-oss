@@ -1874,23 +1874,29 @@ async def identity_gate(request: Request, call_next):
 
     try:
         auth = build_auth_context(request.headers)
-    except PermissionError as exc:
+    except PermissionError:
         logger.warning(
-            "Access JWT rejected groups/policy (403): %s "
-            "(if Cf-Access-Jwt-Assertion is missing you would get 401 instead)",
-            str(exc),
+            "Access JWT rejected groups/policy (403). "
+            "If Cf-Access-Jwt-Assertion is missing the response is 401 instead."
         )
-        return JSONResponse(status_code=403, content={"detail": str(exc)})
-    except ValueError as exc:
-        return JSONResponse(status_code=401, content={"detail": str(exc)})
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "You do not have access to this application."},
+        )
+    except ValueError:
+        logger.warning("Access JWT rejected (401)")
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "Authentication required."},
+        )
     except AuthConfigurationError:
         logger.exception("JWT auth misconfiguration")
         return JSONResponse(
             status_code=500,
             content={"detail": "Authentication misconfigured"},
         )
-    except pyjwt.PyJWTError as exc:
-        logger.warning("JWT verification failed: %s", exc)
+    except pyjwt.PyJWTError:
+        logger.warning("JWT verification failed")
         return JSONResponse(
             status_code=401,
             content={"detail": "Invalid or expired session token"},
@@ -2661,6 +2667,7 @@ async def chat(request: Request, req: ChatRequest):
     from model_gateway import (
         compact_for_local_gateway,
         gateway_use_openai_transport,
+        is_anthropic_api_host,
         local_gateway_context_limit,
         local_gateway_max_output_tokens,
     )
@@ -2673,7 +2680,7 @@ async def chat(request: Request, req: ChatRequest):
     #   translation (OpenAI-compatible format).
     # - WEB_TOOLS (web_search + web_fetch) are Anthropic-native server-side tools
     #   only available when calling Anthropic directly (no model gateway).
-    _is_direct_anthropic = "anthropic.com" in MODEL_GATEWAY_URL
+    _is_direct_anthropic = is_anthropic_api_host(MODEL_GATEWAY_URL)
     if _use_local_openai:
         tools = [RUN_PYTHON_TOOL_MINIMAL]
     else:
@@ -3393,7 +3400,7 @@ async def chat(request: Request, req: ChatRequest):
                     ).hexdigest()[:16],
                     "skill_id": req.skill_id,
                     "model": final_model_used,
-                    "secrets_loaded": sorted(merged_secrets.keys()),
+                    "secrets_loaded_count": len(merged_secrets),
                     "tools_called": _chat_tool_audit,
                     "response_len": len(accumulated),
                 }),
@@ -3656,7 +3663,6 @@ async def trigger_memory_sync(
 @app.post("/api/memory/sync-debug")
 def trigger_memory_sync_debug(owner_sub: str = Depends(deps_owner_sub)):
     """Run memory sync synchronously and return detailed result (for debugging)."""
-    import traceback as _tb
     try:
         _mine_memory_job(for_owner_sub=owner_sub)
         db = SessionLocal()
@@ -3681,7 +3687,8 @@ def trigger_memory_sync_debug(owner_sub: str = Depends(deps_owner_sub)):
         finally:
             db.close()
     except Exception:
-        return {"ok": False, "traceback": _tb.format_exc()}
+        logger.exception("memory sync debug failed")
+        return {"ok": False, "error": "Memory sync failed."}
 
 
 @app.put("/api/memory/{memory_id}")
@@ -3847,11 +3854,28 @@ async def serve_file(filename: str, owner_sub: str = Depends(deps_owner_sub)):
 _FEEDBACK_CATEGORIES = frozenset({"bug", "feature", "ux", "other"})
 _FEEDBACK_STATUSES = frozenset({"open", "triaged", "in_progress", "done", "wont_do"})
 _FEEDBACK_PRIORITIES = frozenset({"low", "medium", "high", "urgent"})
-_HTML_TAG_RE = re.compile(r"<[^>]+>")
-
-
 def _strip_html(text: str) -> str:
-    return _HTML_TAG_RE.sub("", text)
+    """Remove HTML tags with a linear scan.
+
+    ``<[^>]+>`` is polynomial on a long run of ``<`` and is not used here.
+    """
+    if not text:
+        return text
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        lt = text.find("<", i)
+        if lt < 0:
+            out.append(text[i:])
+            break
+        out.append(text[i:lt])
+        gt = text.find(">", lt + 1)
+        if gt < 0:
+            out.append(text[lt:])
+            break
+        i = gt + 1
+    return "".join(out)
 
 
 def _sanitize_element_context(raw: dict) -> dict:

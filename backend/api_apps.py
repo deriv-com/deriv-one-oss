@@ -3091,13 +3091,22 @@ def get_sharing(app_id: str, owner_sub: str = Depends(deps_owner_sub)):
         db.close()
 
 
+def _is_plain_email(value: str) -> bool:
+    """True for ``local@domain.tld`` with one ``@`` and no whitespace."""
+    if not value or len(value) > 254 or any(ch.isspace() for ch in value):
+        return False
+    local, sep, domain = value.partition("@")
+    if sep != "@" or not local or not domain or "@" in domain:
+        return False
+    name, dot, tld = domain.rpartition(".")
+    return bool(name) and dot == "." and bool(tld)
+
+
 def _normalize_email_list(raw: list[str]) -> list[str]:
-    import re as _re
-    _EMAIL_RE = _re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     emails: list[str] = []
     for e in raw:
         e = e.strip().lower()
-        if e and _EMAIL_RE.match(e):
+        if e and _is_plain_email(e):
             emails.append(e)
     return emails
 

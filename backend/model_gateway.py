@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ipaddress
 import re
+import socket
 from typing import Optional
 from urllib.parse import urlparse
 
@@ -22,8 +24,76 @@ _LOCAL_HOSTS = frozenset(
 )
 
 
+_METADATA_HOSTS = frozenset({"metadata.google.internal", "metadata"})
+
+
 def gateway_url_configured(url: Optional[str]) -> bool:
     return bool((url or "").strip())
+
+
+def is_anthropic_api_host(url: str) -> bool:
+    """True when the URL host is anthropic.com, not a substring of another host."""
+    host = (urlparse(url or "").hostname or "").lower().rstrip(".")
+    return host == "anthropic.com" or host.endswith(".anthropic.com")
+
+
+def _host_for_url(host: str) -> str:
+    if ":" in host:
+        return f"[{host}]"
+    return host
+
+
+def _reject_link_local_resolution(host: str) -> None:
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ValueError("Could not resolve gateway hostname.") from exc
+    if not infos:
+        raise ValueError("Could not resolve gateway hostname.")
+    for info in infos:
+        sockaddr = info[4]
+        if not sockaddr:
+            continue
+        ip_str = sockaddr[0]
+        if ip_str.startswith("::ffff:"):
+            ip_str = ip_str.split("::ffff:", 1)[1]
+        try:
+            addr = ipaddress.ip_address(ip_str)
+        except ValueError:
+            continue
+        if addr.is_link_local:
+            raise ValueError("Fetching link-local gateway URLs is not permitted.")
+
+
+def validated_gateway_base(url: str) -> str:
+    """Normalize an admin-configured gateway URL.
+
+    Loopback and private gateways stay allowed. Link-local addresses and cloud
+    metadata hosts are rejected, and the returned URL is rebuilt from the
+    parsed scheme and host so a different scheme cannot be smuggled through.
+    """
+    parsed = urlparse((url or "").strip())
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError("Only http:// and https:// gateway URLs are supported.")
+    if parsed.username or parsed.password:
+        raise ValueError("Gateway URL must not include credentials.")
+    hostname = parsed.hostname
+    if not hostname:
+        raise ValueError("Gateway URL is missing a hostname.")
+    host = hostname.lower().rstrip(".")
+    if host in _METADATA_HOSTS or host.endswith(".metadata.google.internal"):
+        raise ValueError("Fetching cloud metadata URLs is not permitted.")
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        _reject_link_local_resolution(host)
+    else:
+        if ip.is_link_local:
+            raise ValueError("Fetching link-local gateway URLs is not permitted.")
+    port = f":{parsed.port}" if parsed.port else ""
+    path = (parsed.path or "").rstrip("/")
+    query = f"?{parsed.query}" if parsed.query else ""
+    return f"{parsed.scheme}://{_host_for_url(host)}{port}{path}{query}"
 
 
 def is_likely_local_gateway(url: str) -> bool:
@@ -79,11 +149,15 @@ def probe_gateway(url: str, api_key: Optional[str] = "") -> tuple[bool, str, int
     base = url.strip().rstrip("/")
     if not base:
         return False, "Gateway URL is required.", 0
+    try:
+        base = validated_gateway_base(base)
+    except ValueError as exc:
+        return False, str(exc), 0
 
     models_url = resolve_models_list_url(base)
     headers = gateway_auth_headers(api_key)
     try:
-        with httpx.Client(timeout=15.0) as client:
+        with httpx.Client(timeout=15.0, follow_redirects=False) as client:
             resp = client.get(models_url, headers=headers)
         if resp.status_code >= 400:
             return False, f"Gateway returned HTTP {resp.status_code}", 0
@@ -205,10 +279,14 @@ def gateway_use_openai_transport(url: Optional[str]) -> bool:
 
 def list_gateway_model_ids(url: str, api_key: Optional[str] = None) -> list[str]:
     """Return model ids advertised by an OpenAI-compatible gateway."""
-    models_url = resolve_models_list_url(url)
+    try:
+        safe_url = validated_gateway_base(url)
+    except ValueError:
+        return []
+    models_url = resolve_models_list_url(safe_url)
     headers = gateway_auth_headers(api_key)
     try:
-        with httpx.Client(timeout=15.0) as client:
+        with httpx.Client(timeout=15.0, follow_redirects=False) as client:
             resp = client.get(models_url, headers=headers)
         if resp.status_code >= 400:
             return []

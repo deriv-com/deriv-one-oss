@@ -38,6 +38,25 @@ class ModelGatewayTests(unittest.TestCase):
         self.assertTrue(is_likely_local_gateway("http://localhost:11434"))
         self.assertFalse(is_likely_local_gateway("https://api.openai.com"))
 
+    def test_probe_gateway_rejects_metadata_address(self) -> None:
+        from model_gateway import probe_gateway
+
+        ok, msg, count = probe_gateway("http://169.254.169.254/latest/meta-data/", "")
+        self.assertFalse(ok)
+        self.assertEqual(count, 0)
+        self.assertIn("not permitted", msg.lower())
+
+        ok, msg, count = probe_gateway("http://metadata.google.internal/", "")
+        self.assertFalse(ok)
+        self.assertEqual(count, 0)
+
+    def test_anthropic_host_is_not_a_substring_check(self) -> None:
+        from model_gateway import is_anthropic_api_host
+
+        self.assertTrue(is_anthropic_api_host("https://api.anthropic.com"))
+        self.assertFalse(is_anthropic_api_host("https://api.anthropic.com.evil.example"))
+        self.assertFalse(is_anthropic_api_host("https://evil.example/anthropic.com"))
+
     def test_probe_gateway_without_key(self) -> None:
         from model_gateway import probe_gateway
 

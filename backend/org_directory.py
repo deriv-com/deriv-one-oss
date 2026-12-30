@@ -43,7 +43,7 @@ async def get_employee_by_email(email: str) -> Optional[Person]:
     try:
         return await get_directory().get_person(email)
     except Exception:
-        logger.exception("directory lookup failed for %s", email)
+        logger.exception("directory lookup failed")
         return None
 
 

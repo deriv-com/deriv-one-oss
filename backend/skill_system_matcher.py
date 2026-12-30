@@ -52,9 +52,32 @@ MatchSource = Literal["integration_tag", "skill_content", "manual"]
 Direction = Literal["read", "write", "read_write"]
 
 # Trailing access-mode annotations like "(read)", "(write)", "(read/write)"
-_PAREN_SUFFIX_RE = re.compile(r"\s*\(([^)]*)\)\s*$")
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9\s]")
 _WHITESPACE_RE = re.compile(r"\s+")
+
+
+def _split_trailing_paren(tag: str) -> tuple[str, str | None]:
+    """Split a trailing ``(annotation)`` without a backtracking expression.
+
+    Same matches as ``\\s*\\(([^)]*)\\)\\s*$``: optional whitespace around one
+    trailing parenthetical that itself contains no parentheses.
+    """
+    text = tag or ""
+    end = len(text)
+    while end > 0 and text[end - 1].isspace():
+        end -= 1
+    if end == 0 or text[end - 1] != ")":
+        return text, None
+    open_idx = text.rfind("(", 0, end - 1)
+    if open_idx < 0:
+        return text, None
+    inner = text[open_idx + 1 : end - 1]
+    if "(" in inner or ")" in inner:
+        return text, None
+    start = open_idx
+    while start > 0 and text[start - 1].isspace():
+        start -= 1
+    return text[:start], inner
 
 # Ignore common filler words when scoring token overlap — they inflate the
 # apparent match confidence of otherwise unrelated system names.
@@ -85,17 +108,18 @@ class MatchResult:
 
 def normalize_integration_tag(tag: str) -> str:
     """Strip access-mode annotations and normalize for comparison."""
-    stripped = _PAREN_SUFFIX_RE.sub("", tag or "").strip().lower()
+    stripped, _inner = _split_trailing_paren(tag or "")
+    stripped = stripped.strip().lower()
     stripped = _NON_ALNUM_RE.sub(" ", stripped)
     return _WHITESPACE_RE.sub(" ", stripped).strip()
 
 
 def _parse_direction(tag: str) -> Direction | None:
     """Parse a trailing "(read)"/"(write)"/"(read/write)" annotation, if any."""
-    m = _PAREN_SUFFIX_RE.search(tag or "")
-    if not m:
+    _stripped, inner = _split_trailing_paren(tag or "")
+    if inner is None:
         return None
-    inner = m.group(1).lower()
+    inner = inner.lower()
     has_read = "read" in inner
     has_write = "write" in inner
     if has_read and has_write:

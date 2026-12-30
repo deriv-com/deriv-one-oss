@@ -900,10 +900,7 @@ async def _load_raw_config_tokens() -> tuple[str, str]:
         raise
     except Exception:
         logger.warning(
-            "Could not read %s/%s from the vault — falling back to environment variables",
-            _CONFIG_ACCESS_TOKEN_SECRET_NAME,
-            _CONFIG_REFRESH_TOKEN_SECRET_NAME,
-            exc_info=True,
+            "Could not read platform Slack tokens from the vault — falling back to environment variables"
         )
         return _load_raw_config_tokens_from_env()
 
